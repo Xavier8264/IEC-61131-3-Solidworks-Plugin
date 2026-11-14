@@ -145,14 +145,16 @@ namespace IecLd.AddIn
                 for (int i = 0; i < Rungs.Count; i++)
                     g.DrawString((i + 1).ToString(), Font, Brushes.Gray, 1, Rungs[i].Top + 22);
 
-                // wires
+                // wires: idle ones first, so a segment shared with a live wire (an OR join) shows the power flow
+                var wires = new List<(Point[] Pts, bool On)>();
                 foreach (var el in byId.Values)
                     foreach (var pin in el.Inputs)
                         foreach (var c in pin.Connections)
                         {
                             var pts = c.Points.Count >= 2 ? c.Points.Select(p => new Point(p.X, p.Y)).ToArray() : FallbackWire(el, pin, c);
-                            if (pts != null) g.DrawLines(Powered(c) ? live : idle, pts);
+                            if (pts != null) wires.Add((pts, Powered(c)));
                         }
+                foreach (var w in wires.OrderBy(w => w.On)) g.DrawLines(w.On ? live : idle, w.Pts);
 
                 foreach (var el in byId.Values)
                 {

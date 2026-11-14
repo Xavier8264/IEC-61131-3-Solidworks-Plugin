@@ -50,13 +50,15 @@ A loaded add-in DLL stays locked until SOLIDWORKS exits. To iterate without rest
 1. Open an assembly. Mates with a driving dimension (distance, angle) can be mapped.
 2. Tab "Tags": declare variables (VAR_INPUT / VAR_OUTPUT / VAR; BOOL, INT, DINT, REAL, TIME, or an FB
    type for an instance).
-3. Tab "Ladder": +Rung, +Contact, +Branch, +Coil, +FB. Select an element to set its variable, its
+3. Tab "Ladder": +Rung (adds a placeholder rung `X1 -> Y1`; the next +Contact goes in series after `X1`),
+   +Contact, +Branch, +Coil, +FB. Select an element to set its variable, its
    kind (NO / NC / P / N; coil / negated / set / reset) and FB pin operands.
 4. Tab "I/O map": actuators (VAR_OUTPUT BOOL -> mate; Servo = angle, Off / On in deg, rate in deg/s;
    Cylinder = distance, Off / On in mm, stroke time in s) and sensors (VAR_INPUT BOOL <- TRUE when
    the mate value reaches a threshold).
 5. Run / Stop / Step. Scan time in ms. "RT" off: each scan advances the PLC clock by exactly one scan
-   time (repeatable). "RT" on: the PLC clock follows wall time.
+   time (repeatable). "RT" on: the PLC clock follows wall time. Stop keeps the PLC state, and Run or
+   Step continue from it. New, Open and any edit of the rungs, tags or I/O map start cold again.
 6. While running, double-click the Value of a VAR_INPUT BOOL on the Tags tab to toggle it.
 7. Save writes `<name>.xml` (TC6, XSD-checked before writing) and `<name>.iomap.xml`.
 

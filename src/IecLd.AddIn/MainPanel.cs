@@ -141,8 +141,8 @@ namespace IecLd.AddIn
             foreach (var g in new[] { tags, outMap, sensorMap, pinGrid }) g.DataError += (s, e) => e.ThrowException = false;
             foreach (var g in new[] { outMap, sensorMap })
             {
-                g.CellEndEdit += (s, e) => ReadMap();
-                g.UserDeletedRow += (s, e) => ReadMap();
+                g.CellEndEdit += (s, e) => MapEdited();
+                g.UserDeletedRow += (s, e) => MapEdited();
             }
             timer.Tick += (s, e) => Tick();
             NewProgram();
@@ -265,12 +265,20 @@ namespace IecLd.AddIn
         {
             try { RungLayout.Build(program, rungs); }
             catch (LdException e) { Log(e.Message); }
-            engine = null; loop = null;
-            ladder.Program = program; ladder.Rungs = rungs; ladder.Engine = null;
+            Discard();
+            ladder.Program = program; ladder.Rungs = rungs;
             ladder.Reload();
             int errors = Engine.Validate(program).Count;
             if (!running) status.Text = errors == 0 ? "STOP" : "STOP  [X] " + errors + " error(s), see Log on Run";
             ShowProps();
+        }
+
+        // Throw the run state away: the next Run or Step compiles the program again and starts cold.
+        void Discard()
+        {
+            engine = null; loop = null; ladder.Engine = null;
+            if (!running) status.Text = "STOP";
+            ladder.Invalidate();
         }
 
         bool CanEdit()
@@ -505,7 +513,7 @@ namespace IecLd.AddIn
         {
             if (running) return;
             string reason = driver == null ? "[!] Not connected to SOLIDWORKS" : driver.Attach();
-            attached = reason == null;
+            attached = reason == null; loop = null;      // the next Run or Step binds again
             var mates = attached ? driver.MateNames.ToList() : new List<string>();
             mapInfo.Text = attached ? driver.Title + ": " + mates.Count + " dimension mate(s), " + driver.ComponentCount + " component(s)" : reason;
             if (report) Log(attached ? "[OK] " + mapInfo.Text : reason);
@@ -548,19 +556,34 @@ namespace IecLd.AddIn
                         Variable = (string)r.Cells[0].Value, Mate = r.Cells[1].Value as string,
                         Threshold = Num(r.Cells[2].Value), Below = r.Cells[3].Value is bool b && b,
                     });
-            loop = null; engine = null; ladder.Engine = null;
+        }
+
+        void MapEdited()
+        {
+            ReadMap();
+            if (!updating && !running) Discard();
         }
 
         // ------------------------------------------------------------------ scan loop
 
-        // Compile the program and bind the I/O map. False = cannot run (reasons are in the log).
+        // Compile the program (cold start) and bind the I/O map. False = cannot run (reasons are in the log).
         bool Prepare()
         {
             ReadTags(); ReadMap();
+            try { RungLayout.Build(program, rungs); engine = new Engine(program); }
+            catch (LdException e) { Discard(); Fail("[X] Program has errors, not started:" + Environment.NewLine + e.Message); return false; }
+            plcTime = TimeSpan.Zero;
+            ladder.Program = program; ladder.Rungs = rungs; ladder.Engine = engine; ladder.Reload();
+            Bind();
+            return true;
+        }
+
+        // Attach to the active assembly and bind the I/O map to it. The engine state is kept; the mates
+        // are read again, so motion continues from where the model is now.
+        void Bind()
+        {
             if (!int.TryParse(scanBox.Text, out int ms) || ms < 1) { ms = 50; scanBox.Text = "50"; Log("[!] Invalid scan time -> 50 ms"); }
             program.ScanInterval = TimeSpan.FromMilliseconds(ms);
-            try { RungLayout.Build(program, rungs); engine = new Engine(program); }
-            catch (LdException e) { engine = null; Fail("[X] Program has errors, not started:" + Environment.NewLine + e.Message); return false; }
             string reason = driver == null ? "[!] Not connected to SOLIDWORKS" : driver.Attach();
             attached = reason == null;
             if (!attached) Log(reason + " -> PLC runs without motion");
@@ -568,14 +591,21 @@ namespace IecLd.AddIn
             foreach (string p in loop.Bind()) Log(p + " -> mapping ignored");
             if (attached && driver.ComponentCount > LargeAssembly)
                 Log("[!] Large assembly (" + driver.ComponentCount + " components): every scan that moves a mate triggers a rebuild. Expect scan overruns; raise the scan time or use a simplified configuration.");
-            plcTime = TimeSpan.Zero; overrunWarned = false;
-            ladder.Program = program; ladder.Rungs = rungs; ladder.Engine = engine; ladder.Reload();
+            overrunWarned = false;
+        }
+
+        // An engine and a binding are in place. Compiles only when there is no engine: nothing has run yet,
+        // or an edit, Open or New discarded it. Otherwise the state Stop kept is resumed.
+        bool Ready(bool rebind)
+        {
+            if (engine == null) return Prepare();
+            if (rebind || loop == null) Bind();
             return true;
         }
 
         void Run()
         {
-            if (running || !Prepare()) return;
+            if (running || !Ready(true)) return;
             running = true;
             timer.Interval = (int)program.ScanInterval.TotalMilliseconds;
             wall.Restart();
@@ -595,8 +625,7 @@ namespace IecLd.AddIn
 
         void Step()
         {
-            if (running) return;
-            if (engine == null && !Prepare()) return;
+            if (running || !Ready(false)) return;
             ScanOnce();
         }
 
@@ -613,7 +642,7 @@ namespace IecLd.AddIn
             var sw = Stopwatch.StartNew();
             try
             {
-                if (attached && !driver.StillActive()) { Stop("[!] The assembly is no longer the active document -> stopped"); engine = null; ladder.Engine = null; return; }
+                if (attached && !driver.StillActive()) { Discard(); Stop("[!] The assembly is no longer the active document -> stopped"); return; }
                 loop.Scan(plcTime);
                 plcTime += running && realTime.Checked ? wall.Elapsed : program.ScanInterval;
                 wall.Restart();
@@ -627,8 +656,8 @@ namespace IecLd.AddIn
                         + (realTime.Checked ? "motion steps get larger." : "the simulation runs slower than real time.") + " Raise the scan time or simplify the assembly.");
                 }
             }
-            catch (LdException e) { Stop(e.Message); }
-            catch (COMException e) { Stop("[X] SOLIDWORKS API error: " + e.Message); }
+            catch (LdException e) { loop = null; Stop(e.Message); }      // loop = null: bind again before the next scan
+            catch (COMException e) { loop = null; Stop("[X] SOLIDWORKS API error: " + e.Message); }
         }
 
         void RefreshLive()
@@ -665,6 +694,7 @@ namespace IecLd.AddIn
                         return "[OK] add-in alive; SOLIDWORKS " + app.RevisionNumber() + "; panel handle " + (IsHandleCreated ? "created" : "pending");
                     case "mates":
                     {
+                        if (driver == null) return "[!] Not connected to SOLIDWORKS";
                         string reason = driver.Attach();
                         if (reason != null) return reason;
                         return "[OK] " + driver.Title + " (" + driver.ComponentCount + " components)\n" + string.Join("\n", driver.MateNames.Select(m =>
@@ -672,6 +702,7 @@ namespace IecLd.AddIn
                     }
                     case "write":       // "Mate=value"
                     {
+                        if (driver == null) return "[!] Not connected to SOLIDWORKS";
                         string reason = driver.Attach();
                         if (reason != null) return reason;
                         var kv = arg.Split('=');
@@ -683,20 +714,20 @@ namespace IecLd.AddIn
                     case "open":
                         return OpenFile(arg) ? "[OK] opened\n" + NewLog() : NewLog();
                     case "set":         // "Var=1,Var2=0"
-                        if (engine == null && !Prepare()) return NewLog();
+                        if (!Ready(false)) return NewLog();
                         foreach (var kv in arg.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries).Select(s => s.Split('=')))
                             engine.Set(kv[0], kv[1] == "1");
                         return "[OK] set " + arg + "\n" + NewLog();
                     case "scan":        // synchronous scans: returns one line per scan with all variables and mapped mates
                     {
-                        if (engine == null && !Prepare()) return NewLog();
+                        if (!Ready(false)) return NewLog();
                         var sb = new StringBuilder();
-                        for (int i = int.Parse(arg); i > 0 && engine != null; i--)
+                        for (int i = int.Parse(arg); i > 0; i--)
                         {
                             ScanOnce();
-                            if (engine == null) break;
+                            if (engine == null || loop == null) break;      // stopped by an error, the reason is in the log
                             sb.Append("t=").Append(plcTime.TotalMilliseconds).Append(' ').Append(string.Join(" ", engine.VariableNames.Select(n => n + "=" + Literal.Format(engine.Get(n)))));
-                            foreach (var o in config.Outputs) sb.Append(' ').Append(o.Mate).Append('=').Append(driver.TryRead(o.Mate, out double v) ? Num(v) : "?");
+                            foreach (var o in config.Outputs) sb.Append(' ').Append(o.Mate).Append('=').Append(attached && driver.TryRead(o.Mate, out double v) ? Num(v) : "?");
                             sb.Append('\n');
                         }
                         return sb + NewLog();

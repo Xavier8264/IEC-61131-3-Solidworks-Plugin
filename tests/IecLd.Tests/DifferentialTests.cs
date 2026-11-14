@@ -18,6 +18,8 @@ namespace IecLd.Tests
             foreach (var stale in Directory.GetFiles(Dir, "*.ref.csv").Concat(Directory.GetFiles(Dir, "*.rt*.xml")))
                 File.WriteAllText(stale, "");       // never compare against output of an earlier run
             foreach (var c in Corpus.All()) Reference.WriteCase(c, Dir);
+            // Only these run: the folder may still hold cases of an earlier, larger run (IECLD_RANDOM).
+            File.WriteAllText(Path.Combine(Dir, "cases.txt"), string.Concat(Corpus.All().Select(c => c.Name + "\n")));
             Log = Reference.RunReference(Dir);
             File.WriteAllText(Path.Combine(Dir, "reference.log"), Log);
         }

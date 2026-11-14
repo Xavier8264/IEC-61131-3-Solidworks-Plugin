@@ -187,7 +187,8 @@ namespace IecLd.Tests
             return c;
         }
 
-        public const int RandomCount = 60;
+        // IECLD_RANDOM=500 runs an extended differential test.
+        public static readonly int RandomCount = int.TryParse(Environment.GetEnvironmentVariable("IECLD_RANDOM"), out int n) ? n : 60;
         public static List<Case> All() => Named().Concat(Enumerable.Range(1, RandomCount).Select(Random)).ToList();
     }
 }

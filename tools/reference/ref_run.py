@@ -148,8 +148,13 @@ def do_case(xml):
 
 if __name__ == "__main__":
     case_dir = ARGS[0]
-    cases = sorted(os.path.join(case_dir, n) for n in os.listdir(case_dir)
-                   if n.endswith(".xml") and not n.endswith(".rt.xml") and not n.endswith(".rt2.xml"))
+    names = [n for n in os.listdir(case_dir)
+             if n.endswith(".xml") and not n.endswith(".rt.xml") and not n.endswith(".rt2.xml")]
+    listed = os.path.join(case_dir, "cases.txt")  # written by the test fixture: run only the current corpus
+    if os.path.exists(listed):
+        with open(listed) as f:
+            names = [line.strip() + ".xml" for line in f if line.strip()]
+    cases = sorted(os.path.join(case_dir, n) for n in names)
     with Pool(min(8, os.cpu_count() or 2)) as pool:
         results = pool.map(do_case, cases)
     print("\n".join(results))

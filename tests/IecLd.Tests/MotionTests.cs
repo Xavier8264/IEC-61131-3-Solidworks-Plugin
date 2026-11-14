@@ -35,6 +35,29 @@ namespace IecLd.Tests
             return (loop, mates, loop.Bind());
         }
 
+        // Stop -> Run in the panel: the engine is kept and bound again to the model as it is now.
+        [Fact]
+        public void Binding_a_kept_engine_again_resumes_its_state_from_the_current_mate_position()
+        {
+            var (loop, mates, _) = Cell();
+            loop.Engine.Set("Go", true);
+            for (int i = 0; i <= 8; i++) loop.Scan(Ms(i * 50));            // full stroke: AtEnd seen on the next scan
+            loop.Scan(Ms(450));
+            Assert.True(loop.Engine.GetBool("Done"));
+            long scans = loop.Engine.ScanCount;
+
+            mates.Values["Dist1"] = 60;                                     // moved by hand while stopped
+            var again = new ScanLoop(loop.Engine, loop.Config, mates);
+            Assert.Empty(again.Bind());
+            again.Scan(Ms(500));
+            Assert.Equal(scans + 1, again.Engine.ScanCount);
+            Assert.True(again.Engine.GetBool("Go"));
+            Assert.True(again.Engine.GetBool("Done"));                      // latch survived
+            Assert.Equal(60, mates.Values["Dist1"]);                        // first scan after binding never moves
+            again.Scan(Ms(550));
+            Assert.Equal(70, mates.Values["Dist1"], 6);                     // continues from 60, no jump back to the old position
+        }
+
         [Fact]
         public void Cylinder_interpolates_over_its_stroke_time_without_jumps()
         {
