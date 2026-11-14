@@ -1,0 +1,304 @@
+<title>IecLd Test Report</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@600&display=swap">
+<style>
+/* Layout: one reading column; findings as rows separated by rules, severity as a chip; code blocks scroll on their own. */
+:root {
+  --bg: #f6f8f7; --surface: #ffffff; --fg: #17201c; --muted: #5a6862; --rule: #d9e1dd;
+  --accent: #1a7f3c;            /* power-flow green, as drawn on an energised rung */
+  --code-bg: #eef2f0;
+  --sev-med: #b35c00; --sev-med-bg: #fdeedd;
+  --sev-low: #4b5d8a; --sev-low-bg: #e7ebf5;
+  --sev-cos: #6b6b6b; --sev-cos-bg: #ececec;
+  --ok: #1a7f3c; --ok-bg: #e2f3e8;
+  --f-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --f-head: "IBM Plex Sans Condensed", "IBM Plex Sans", system-ui, sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #111614; --surface: #171e1b; --fg: #e3ebe7; --muted: #94a39c; --rule: #2a3530;
+  --accent: #4cc073; --code-bg: #1d2622;
+  --sev-med: #f0a050; --sev-med-bg: #3a2a17; --sev-low: #a8b8e6; --sev-low-bg: #232a3d;
+  --sev-cos: #b5b5b5; --sev-cos-bg: #2a2a2a; --ok: #4cc073; --ok-bg: #1b3325; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #111614; --surface: #171e1b; --fg: #e3ebe7; --muted: #94a39c; --rule: #2a3530;
+  --accent: #4cc073; --code-bg: #1d2622;
+  --sev-med: #f0a050; --sev-med-bg: #3a2a17; --sev-low: #a8b8e6; --sev-low-bg: #232a3d;
+  --sev-cos: #b5b5b5; --sev-cos-bg: #2a2a2a; --ok: #4cc073; --ok-bg: #1b3325; color-scheme: dark }
+
+body { background: var(--bg); color: var(--fg); font: 15px/1.6 var(--f-body);
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 32px 64px; }
+main { max-width: 860px; margin: 0 auto; display: grid; gap: 40px; }
+h1, h2, h3 { font-family: var(--f-head); font-weight: 600; text-wrap: balance; margin: 0; line-height: 1.2; }
+h1 { font-size: 2rem; }
+h2 { font-size: 1.35rem; padding-bottom: 8px; border-bottom: 2px solid var(--fg); }
+h3 { font-size: 1.05rem; }
+p { margin: 0; max-width: 68ch; }
+section { display: grid; gap: 16px; min-width: 0; }
+a { color: var(--accent); }
+code { font-family: var(--f-mono); font-size: 0.88em; background: var(--code-bg); padding: 1px 5px; border-radius: 3px; overflow-wrap: anywhere; }
+pre { margin: 0; font: 13px/1.55 var(--f-mono); background: var(--code-bg); padding: 12px 14px; border-radius: 4px; overflow-x: auto; white-space: pre; }
+pre code { background: none; padding: 0; font-size: inherit; overflow-wrap: normal; }
+ul, ol { margin: 0; padding-left: 1.3em; display: grid; gap: 4px; max-width: 70ch; }
+.eyebrow { font: 500 12px/1 var(--f-mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.meta { display: flex; flex-wrap: wrap; gap: 6px 20px; color: var(--muted); font-size: 13px; }
+.meta span b { color: var(--fg); font-weight: 500; }
+.verdict { background: var(--surface); border: 1px solid var(--rule); border-left: 4px solid var(--accent); padding: 16px 18px; display: grid; gap: 8px; }
+.tally { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { font: 500 12px/1 var(--f-mono); padding: 5px 8px; border-radius: 3px; white-space: nowrap; }
+.med { color: var(--sev-med); background: var(--sev-med-bg); }
+.low { color: var(--sev-low); background: var(--sev-low-bg); }
+.cos { color: var(--sev-cos); background: var(--sev-cos-bg); }
+.ok  { color: var(--ok); background: var(--ok-bg); }
+.prompt { position: relative; }
+.prompt pre { white-space: pre-wrap; padding-right: 84px; }
+.copy { position: absolute; top: 8px; right: 8px; font: 500 12px var(--f-body); padding: 6px 10px; border: 1px solid var(--rule); background: var(--surface); color: var(--fg); border-radius: 3px; cursor: pointer; }
+.copy:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.finding { display: grid; gap: 10px; padding-block: 18px; border-top: 1px solid var(--rule); min-width: 0; }
+.finding:first-of-type { border-top: 0; padding-top: 4px; }
+.fhead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 12px; }
+.fid { font: 500 13px var(--f-mono); color: var(--muted); }
+dl { margin: 0; display: grid; grid-template-columns: 9.5em 1fr; gap: 6px 14px; }
+dt { color: var(--muted); font-size: 13px; padding-top: 2px; }
+dd { margin: 0; min-width: 0; display: grid; gap: 8px; }
+@media (max-width: 560px) { dl { grid-template-columns: 1fr; } dt { padding-top: 6px; } }
+.tablewrap { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th, td { text-align: left; padding: 7px 10px 7px 0; border-bottom: 1px solid var(--rule); vertical-align: top; }
+th { font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+details { border: 1px solid var(--rule); background: var(--surface); border-radius: 4px; }
+summary { cursor: pointer; padding: 10px 14px; font-weight: 500; }
+details > div { padding: 0 14px 14px; display: grid; gap: 12px; }
+.note { font-size: 13px; color: var(--muted); }
+@media (prefers-reduced-motion: no-preference) { .copy { transition: background .15s; } }
+</style>
+
+<main>
+  <header style="display:grid;gap:12px">
+    <div class="eyebrow">IEC 61131-3 LD add-in for SOLIDWORKS &middot; test report</div>
+    <h1>IecLd Test Report</h1>
+    <div class="meta">
+      <span>Date <b>2026-11-13</b></span>
+      <span>Commit tested <b>dd440cd</b> (main)</span>
+      <span>SOLIDWORKS <b>2026 SP4.1</b> (API 34.4.1)</span>
+      <span>.NET SDK <b>10.0.404</b>, net48</span>
+      <span>Reference <b>Beremiz 1.6.2 + MatIEC + gcc</b> in WSL Ubuntu</span>
+    </div>
+  </header>
+
+  <section>
+    <div class="verdict">
+      <h3>Verdict</h3>
+      <p>The add-in is solid. It gave no wrong PLC results and never crashed in the user path, and motion matches the README. One real behaviour bug (D1) and five minor issues need fixing, then a retest.</p>
+      <div class="tally">
+        <span class="chip ok">263/263 unit tests</span>
+        <span class="chip ok">1041/1041 checks on 520 programs</span>
+        <span class="chip med">1 medium</span>
+        <span class="chip low">4 low</span>
+        <span class="chip cos">1 cosmetic</span>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Prompt for the fix session</h2>
+    <p>Paste this into a new Claude Code session opened in the project folder.</p>
+    <div class="prompt">
+      <button class="copy" id="copy-prompt" type="button">Copy</button>
+<pre id="prompt-text">Read TEST_REPORT.html. It is in the repo root, or on branch worktree-test-run
+(git show worktree-test-run:TEST_REPORT.html). Work in a git worktree based on
+branch worktree-test-run.
+1. Fix defects D1 to D6 as described there. For D1, make Stop -> Run resume the
+   kept state (as Step already does); Open, New and any edit to tags, rungs or the
+   I/O map must still force a fresh Prepare. Check every edit path invalidates the engine.
+2. Add or extend tests where the logic is testable without SOLIDWORKS. For the panel
+   bugs, use the SwProbe host --nosw repro commands from the report as the check.
+3. Run the "Retest plan" section, steps 1 to 3, and report each acceptance check as
+   pass or fail with the output.
+4. Do not redeploy or re-register the add-in until I have closed SOLIDWORKS; ask me
+   first. Then run step 4. For live checks use scratch copies of tests\assets, and
+   never use SwProbe closedocs.
+Commit on the worktree branch when done and give me a short report.</pre>
+    </div>
+  </section>
+
+  <section>
+    <h2>Defects</h2>
+
+    <article class="finding" id="d1">
+      <div class="fhead"><span class="fid">D1</span><span class="chip med">medium</span><h3>Run always cold-starts, discarding state that Stop says it kept</h3></div>
+      <dl>
+        <dt>Where</dt><dd><span><code>src/IecLd.AddIn/MainPanel.cs:578</code>: <code>Run()</code> calls <code>Prepare()</code> unconditionally, which builds a new <code>Engine</code> (line 562) and resets <code>plcTime</code> (line 571).</span></dd>
+        <dt>What happens</dt><dd><span>Inputs toggled before Run, latched coils, timer and counter values and the scan counter are all lost on Run. <code>Stop()</code> (line 592) shows <code>STOP (state kept, scan N)</code>, which is only true for Step (line 599 reuses the engine).</span></dd>
+        <dt>Seen live</dt><dd><span>In SOLIDWORKS: at <code>STEP scan 758</code> with <code>Go=TRUE</code>, Run restarted at scan 1 with <code>Go=FALSE</code> and the cylinder retracted on its own.</span></dd>
+        <dt>Repro</dt><dd><pre><code>dotnet test   # generates tests\out\smoke\sample.xml
+tools\SwProbe\bin\Debug\net48\SwProbe.exe host --nosw open tests\out\smoke\sample.xml set Start=1 scan 2 status x run x wait 400 stop x scan 1</code></pre>
+        <span>Now: after 2 scans <code>Motor=TRUE Elapsed=T#50ms</code>. After Run and Stop the status shows <code>scan 6</code> (should be 8), and the last scan prints <code>Start=FALSE Motor=FALSE Elapsed=T#0ms</code>.</span></dd>
+        <dt>Suggested fix</dt><dd><span><code>if (running || (engine == null &amp;&amp; !Prepare())) return;</code>, and make sure every edit path sets <code>engine = null</code> (see <code>MainPanel.cs:551</code>) so a changed program still re-prepares.</span></dd>
+        <dt>Accept when</dt><dd><span>The repro's final line shows <code>Start=TRUE Motor=TRUE</code>, the scan count continues (about 9), and <code>Elapsed</code> is above 50 ms. Editing a rung after Stop, then Run, still runs the edited program.</span></dd>
+      </dl>
+    </article>
+
+    <article class="finding" id="d2">
+      <div class="fhead"><span class="fid">D2</span><span class="chip low">low</span><h3>"State kept" shown after the assembly closes, though state is thrown away</h3></div>
+      <dl>
+        <dt>Where</dt><dd><span><code>src/IecLd.AddIn/MainPanel.cs:616</code> calls <code>Stop(...)</code> (which writes the status text, line 592) and only then sets <code>engine = null</code>.</span></dd>
+        <dt>Repro</dt><dd><span>Open the assembly and <code>cell_demo.xml</code>, Run, close the assembly. Status reads <code>STOP (state kept, scan 3)</code>, but the next Step re-prepares from scratch.</span></dd>
+        <dt>Suggested fix</dt><dd><span>Null the engine before calling <code>Stop</code>, so the status reads plain <code>STOP</code>.</span></dd>
+        <dt>Accept when</dt><dd><span>After closing the assembly mid-run, <code>diag status</code> shows <code>STOP</code> without "state kept", and the log still says <code>The assembly is no longer the active document -&gt; stopped</code>.</span></dd>
+      </dl>
+    </article>
+
+    <article class="finding" id="d3">
+      <div class="fhead"><span class="fid">D3</span><span class="chip cos">cosmetic</span><h3>Shared wire segments show the wrong power-flow colour</h3></div>
+      <dl>
+        <dt>Where</dt><dd><span><code>src/IecLd.AddIn/LadderView.cs:149&ndash;155</code>. Each wire is painted in its source's colour, in element order. Wires from different sources overlap on the OR-join vertical, so whichever is painted last wins.</span></dd>
+        <dt>Repro</dt><dd><span>Rung <code>X1 AND (Start OR Hold) &rarr; Y1, Motor</code> with <code>X1=1, Start=0, Hold=1</code>. The vertical join between the Start and Hold rows stays black, although power flows up it to <code>Y1</code>.</span>
+<pre><code>$o = "$env:TEMP\iecld-ui"; New-Item -ItemType Directory -Force $o | Out-Null
+tools\SwProbe\bin\Debug\net48\SwProbe.exe host --nosw edit rung edit contact var Start edit branch var Hold edit coil var Motor save "$o\d3.xml" set X1=1,Hold=1 scan 1 tab 0 shot "$o\d3.png"</code></pre></dd>
+        <dt>Suggested fix</dt><dd><span>Paint in two passes: all idle wires first, then all live wires.</span></dd>
+        <dt>Accept when</dt><dd><span>In <code>d3.png</code>, rung 2's right-hand join is green from the Hold row up to the Y1 row.</span></dd>
+      </dl>
+    </article>
+
+    <article class="finding" id="d4">
+      <div class="fhead"><span class="fid">D4</span><span class="chip low">low</span><h3>Every test run leaves COMPLIANCE.md modified</h3></div>
+      <dl>
+        <dt>Where</dt><dd><span><code>tests/IecLd.Tests/RungEditAndComplianceTests.cs:166</code> writes LF line endings. With <code>core.autocrlf=true</code> the checkout has CRLF, so git reports a change that has no content difference.</span></dd>
+        <dt>Suggested fix</dt><dd><span>Add a <code>.gitattributes</code> line <code>COMPLIANCE.md text eol=lf</code>, then <code>git add --renormalize COMPLIANCE.md</code>.</span></dd>
+        <dt>Accept when</dt><dd><span><code>dotnet test</code> followed by <code>git status --short</code> shows no change to <code>COMPLIANCE.md</code>.</span></dd>
+      </dl>
+    </article>
+
+    <article class="finding" id="d5">
+      <div class="fhead"><span class="fid">D5</span><span class="chip low">low</span><h3>SOLIDWORKS lock files are committed</h3></div>
+      <dl>
+        <dt>Where</dt><dd><span><code>tests/assets/~$block.SLDPRT</code> and <code>tests/assets/~$cell.SLDASM</code> were included in the first commit. They are already deleted in the main working tree, which is why <code>git status</code> lists them.</span></dd>
+        <dt>Suggested fix</dt><dd><span>Commit their removal and add <code>~$*</code> to <code>.gitignore</code>.</span></dd>
+        <dt>Accept when</dt><dd><span><code>git ls-files | Select-String '~\$'</code> prints nothing, and opening the test assembly in SOLIDWORKS leaves <code>git status</code> clean.</span></dd>
+      </dl>
+    </article>
+
+    <article class="finding" id="d6">
+      <div class="fhead"><span class="fid">D6</span><span class="chip low">low</span><h3>Host-mode <code>scan</code> crashes when the program has an I/O map</h3></div>
+      <dl>
+        <dt>Where</dt><dd><span><code>src/IecLd.AddIn/MainPanel.cs:699</code> calls <code>driver.TryRead</code>, and <code>driver</code> is null when the panel runs without SOLIDWORKS. This only affects the SwProbe diagnostics path, not users, but it blocks the quickest repros.</span></dd>
+        <dt>Repro</dt><dd><pre><code>tools\SwProbe\bin\Debug\net48\SwProbe.exe host --nosw open tests\assets\cell_demo.xml set Go=1 scan 3</code></pre>
+        <span>Now: <code>[X] System.NullReferenceException ... MainPanel.cs:line 699</code>.</span></dd>
+        <dt>Suggested fix</dt><dd><span>Print <code>?</code> for the mate value when <code>driver</code> is null or not attached.</span></dd>
+        <dt>Accept when</dt><dd><span>The repro prints 3 scan lines (<code>Extend=TRUE ... Distance1=?</code>) and exits with code 0.</span></dd>
+      </dl>
+    </article>
+  </section>
+
+  <section>
+    <h2>Observations, not defects</h2>
+    <ul>
+      <li><b>Scan time.</b> In this session each scan that moved a mate took 135&ndash;180 ms, against a 50 ms scan time and the README's figure of about 50 ms. The add-in's overrun warning fires correctly. An earlier log from the same day showed 58&ndash;72 ms, so this may depend on the session. Measure again after a fresh SOLIDWORKS start before changing anything.</li>
+      <li><b>+Rung creates a placeholder rung</b> (<code>X1 &rarr; Y1</code>), so the next +Contact goes in series after <code>X1</code>. This is by design but easy to trip over in scripted tests; worth stating in the README.</li>
+      <li><b>The first scan after Prepare never moves a mate</b> (<code>dt = 0</code>, <code>Motion.cs:133</code>). This is by design.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Retest plan</h2>
+    <p>Run from the repo root in an elevated PowerShell. SOLIDWORKS on this machine runs elevated, and SwProbe must match its privilege level.</p>
+
+    <h3>1. Build and unit tests</h3>
+<pre><code>dotnet build          # expect 0 warnings, 0 errors
+dotnet test           # expect all tests to pass (263 before fixes, plus any new ones)
+Get-Content tests\out\diff\reference.log -Tail 1    # expect: 80 case(s), 0 failed
+git status --short    # D4 and D5: no COMPLIANCE.md change and no ~$ files</code></pre>
+
+    <h3>2. Extended differential run (optional, about 4.5 minutes)</h3>
+    <p>This needs a one-line change so the random-program count can be overridden. It is worth keeping.</p>
+<pre><code># tests/IecLd.Tests/Corpus.cs: replace  public const int RandomCount = 60;  with
+public static readonly int RandomCount = int.TryParse(System.Environment.GetEnvironmentVariable("IECLD_RANDOM"), out int n) ? n : 60;
+
+$env:IECLD_RANDOM = "500"; dotnet test --filter "FullyQualifiedName~DifferentialTests"
+# expect: Passed 1041, and reference.log ends with: 520 case(s), 0 failed</code></pre>
+
+    <h3>3. Panel checks without SOLIDWORKS</h3>
+    <p>Run the D1, D3 and D6 repro commands above and compare each with its "Accept when".</p>
+
+    <h3>4. Live checks in SOLIDWORKS</h3>
+    <p class="note">The installed add-in DLL stays locked while SOLIDWORKS runs. To test a fixed build live: save your work, exit SOLIDWORKS, run <code>powershell -File tools\register.ps1</code> (elevated), then start SOLIDWORKS again. Work on scratch copies so the repo's assets don't pick up lock files or moved mates. Never use <code>SwProbe closedocs</code>: it discards unsaved changes in every open document.</p>
+<pre><code>$p = "tools\SwProbe\bin\Debug\net48\SwProbe.exe"; $s = "$env:TEMP\iecld-retest"
+New-Item -ItemType Directory -Force $s | Out-Null; Copy-Item tests\assets\* $s
+&amp; $p diag ping                                   # [OK] add-in alive
+&amp; $p opendoc "$s\block.SLDPRT"; &amp; $p diag mates   # [!] Active document 'block' is not an assembly
+&amp; $p opendoc "$s\cell.SLDASM";  &amp; $p diag mates   # Angle1 = 30 deg, Distance1 = 20 mm
+&amp; $p diag open "$s\cell_demo.xml"
+&amp; $p diag set Go=1; &amp; $p diag scan 25; &amp; $p xforms
+&amp; $p diag set Go=0; &amp; $p diag scan 10
+# D1 live: set Go=1, scan 3, run, wait about 1 s, stop, scan 1 -> scan count continues and Go=TRUE
+# D2 live: run, then close the 'cell' window -> status shows STOP without "state kept"</code></pre>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>Check</th><th>Expected (as measured before fixes)</th></tr></thead>
+        <tbody>
+          <tr><td>Extend</td><td><code>Distance1</code> 20 &rarr; 100 mm in 8 scans of 10 mm (80 mm over a 0.4 s stroke at 50 ms per scan)</td></tr>
+          <tr><td>Sensor and latch</td><td><code>AtEnd</code> trips at 100 mm, <code>Done</code> latches, <code>Swing</code> goes on</td></tr>
+          <tr><td>Swing</td><td><code>Angle1</code> 30 &rarr; 90&deg; in 4.5&deg; steps (90&deg;/s), held at 90</td></tr>
+          <tr><td>Geometry</td><td><code>xforms</code>: block-2 origin y 20 &rarr; 100; block-3 rotation 30&deg; &rarr; 90&deg;</td></tr>
+          <tr><td>Retract</td><td><code>Distance1</code> 100 &rarr; 20 in 10 mm steps; <code>Done</code> stays latched, so <code>Angle1</code> stays at 90</td></tr>
+          <tr><td>Bad mapping</td><td>An I/O map naming a missing mate logs <code>[X] ... not found in the active assembly -&gt; mapping ignored</code>, and the rest keeps running</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section>
+    <h2>What passed</h2>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>Area</th><th>Evidence</th><th>Result</th></tr></thead>
+        <tbody>
+          <tr><td>Build</td><td>Full solution, Debug and Release</td><td class="num">0 warnings, 0 errors</td></tr>
+          <tr><td>Unit and differential suite</td><td><code>dotnet test</code>, about 56 s. The reference log confirms all 80 programs ran through Beremiz, MatIEC and gcc (none skipped).</td><td class="num">263 / 263</td></tr>
+          <tr><td>Extended differential</td><td>500 random programs (440 the suite never uses), 150 scans each. Every value compared on every scan, plus a Beremiz load/save round trip of each file.</td><td class="num">1041 / 1041</td></tr>
+          <tr><td>Add-in in SOLIDWORKS</td><td>Loads in the running session, logs "connected", and <code>diag ping</code> answers from inside SOLIDWORKS.</td><td>pass</td></tr>
+          <tr><td>Scan loop and motion</td><td>Every value in the live-check table above matched, in both synchronous scans and timer-driven Run. Run starts from the current mate position without jumping.</td><td>pass</td></tr>
+          <tr><td>Error handling</td><td>No document open, part instead of assembly, non-XML file, cut-off file, ST body instead of LD, missing file, missing mate, assembly closed mid-run: each gives a specific <code>[X]</code> or <code>[!]</code> message and nothing crashes.</td><td>pass</td></tr>
+          <tr><td>Editor</td><td>Build a rung by command, save (XSD valid), reopen, check the truth table of <code>X1 AND (Start OR Hold)</code> and that the later rung wins on a shared coil, screenshot the ladder and power flow.</td><td>pass (except D3)</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section>
+    <h2>Not tested</h2>
+    <ul>
+      <li>Clicking through the panel docked in SOLIDWORKS, at real screen scaling. All UI checks were scripted through SwProbe.</li>
+      <li>RT mode (PLC clock following wall time).</li>
+      <li>Adding function blocks through the editor. FB behaviour itself is covered by the differential tests.</li>
+      <li>Any assembly other than <code>tests/assets/cell.SLDASM</code>, and large assemblies.</li>
+    </ul>
+  </section>
+
+  <details>
+    <summary>Machine state after testing</summary>
+    <div>
+      <ul>
+        <li>The add-in is <b>registered and installed</b>: COM class, SOLIDWORKS add-in entry, and load at startup. It points at <code>deploy\IecLd.AddIn.dll</code> in the project folder and is loaded in the running SOLIDWORKS. Before testing it was not registered, because the earlier registration pointed at the project's old location. If the folder moves again, run <code>tools\register.ps1</code> again.</li>
+        <li>Uninstall, from an elevated PowerShell: <code>powershell -File tools\register.ps1 -Unregister</code>.</li>
+        <li>No source code was changed. This report is the only commit on branch <code>worktree-test-run</code> (worktree <code>.claude/worktrees/test-run</code>).</li>
+        <li>The add-in log is <code>%TEMP%\IecLd.AddIn.log</code>.</li>
+      </ul>
+    </div>
+  </details>
+</main>
+
+<script>
+document.getElementById('copy-prompt').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('prompt-text');
+  var done = function () { btn.textContent = 'Copied'; setTimeout(function () { btn.textContent = 'Copy'; }, 1600); };
+  var fallback = function () {
+    var r = document.createRange(); r.selectNodeContents(text);
+    var s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
+    btn.textContent = 'Selected';
+  };
+  try { navigator.clipboard.writeText(text.textContent).then(done, fallback); } catch (e) { fallback(); }
+});
+</script>
