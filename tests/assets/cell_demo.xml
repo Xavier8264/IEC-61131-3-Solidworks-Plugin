@@ -1,0 +1,202 @@
+<?xml version='1.0' encoding='utf-8'?>
+<project xmlns:ns1="http://www.plcopen.org/xml/tc6_0201" xmlns:xhtml="http://www.w3.org/1999/xhtml" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns="http://www.plcopen.org/xml/tc6_0201">
+  <fileHeader companyName="IecLd" productName="IecLd" productVersion="1" creationDateTime="2026-01-01T00:00:00"/>
+  <contentHeader name="main" modificationDateTime="2026-01-01T00:00:00">
+    <coordinateInfo>
+      <fbd>
+        <scaling x="0" y="0"/>
+      </fbd>
+      <ld>
+        <scaling x="0" y="0"/>
+      </ld>
+      <sfc>
+        <scaling x="0" y="0"/>
+      </sfc>
+    </coordinateInfo>
+  </contentHeader>
+  <types>
+    <dataTypes/>
+    <pous>
+      <pou name="main" pouType="program">
+        <interface>
+          <inputVars>
+            <variable name="Go">
+              <type>
+                <BOOL/>
+              </type>
+            </variable>
+            <variable name="AtEnd">
+              <type>
+                <BOOL/>
+              </type>
+            </variable>
+          </inputVars>
+          <outputVars>
+            <variable name="Extend">
+              <type>
+                <BOOL/>
+              </type>
+            </variable>
+            <variable name="Done">
+              <type>
+                <BOOL/>
+              </type>
+            </variable>
+            <variable name="Swing">
+              <type>
+                <BOOL/>
+              </type>
+            </variable>
+          </outputVars>
+        </interface>
+        <body>
+          <LD>
+            <leftPowerRail localId="1" height="50" width="3">
+              <position x="20" y="40"/>
+              <connectionPointOut formalParameter="">
+                <relPosition x="3" y="20"/>
+              </connectionPointOut>
+            </leftPowerRail>
+            <contact localId="2" height="15" width="21" negated="false">
+              <position x="65" y="52"/>
+              <connectionPointIn>
+                <relPosition x="0" y="8"/>
+                <connection refLocalId="1">
+                  <position x="65" y="60"/>
+                  <position x="23" y="60"/>
+                </connection>
+              </connectionPointIn>
+              <connectionPointOut>
+                <relPosition x="21" y="8"/>
+              </connectionPointOut>
+              <variable>Go</variable>
+            </contact>
+            <rightPowerRail localId="3" height="50" width="3">
+              <position x="180" y="40"/>
+              <connectionPointIn>
+                <relPosition x="0" y="20"/>
+                <connection refLocalId="4">
+                  <position x="180" y="60"/>
+                  <position x="156" y="60"/>
+                </connection>
+              </connectionPointIn>
+            </rightPowerRail>
+            <coil localId="4" height="15" width="21" negated="false">
+              <position x="135" y="52"/>
+              <connectionPointIn>
+                <relPosition x="0" y="8"/>
+                <connection refLocalId="2">
+                  <position x="135" y="60"/>
+                  <position x="86" y="60"/>
+                </connection>
+              </connectionPointIn>
+              <connectionPointOut>
+                <relPosition x="21" y="8"/>
+              </connectionPointOut>
+              <variable>Extend</variable>
+            </coil>
+            <leftPowerRail localId="5" height="50" width="3">
+              <position x="20" y="120"/>
+              <connectionPointOut formalParameter="">
+                <relPosition x="3" y="20"/>
+              </connectionPointOut>
+            </leftPowerRail>
+            <contact localId="6" height="15" width="21" negated="false">
+              <position x="65" y="132"/>
+              <connectionPointIn>
+                <relPosition x="0" y="8"/>
+                <connection refLocalId="5">
+                  <position x="65" y="140"/>
+                  <position x="23" y="140"/>
+                </connection>
+              </connectionPointIn>
+              <connectionPointOut>
+                <relPosition x="21" y="8"/>
+              </connectionPointOut>
+              <variable>AtEnd</variable>
+            </contact>
+            <rightPowerRail localId="7" height="50" width="3">
+              <position x="180" y="120"/>
+              <connectionPointIn>
+                <relPosition x="0" y="20"/>
+                <connection refLocalId="8">
+                  <position x="180" y="140"/>
+                  <position x="156" y="140"/>
+                </connection>
+              </connectionPointIn>
+            </rightPowerRail>
+            <coil localId="8" height="15" width="21" negated="false" storage="set">
+              <position x="135" y="132"/>
+              <connectionPointIn>
+                <relPosition x="0" y="8"/>
+                <connection refLocalId="6">
+                  <position x="135" y="140"/>
+                  <position x="86" y="140"/>
+                </connection>
+              </connectionPointIn>
+              <connectionPointOut>
+                <relPosition x="21" y="8"/>
+              </connectionPointOut>
+              <variable>Done</variable>
+            </coil>
+            <leftPowerRail localId="9" height="50" width="3">
+              <position x="20" y="200"/>
+              <connectionPointOut formalParameter="">
+                <relPosition x="3" y="20"/>
+              </connectionPointOut>
+            </leftPowerRail>
+            <contact localId="10" height="15" width="21" negated="false">
+              <position x="65" y="212"/>
+              <connectionPointIn>
+                <relPosition x="0" y="8"/>
+                <connection refLocalId="9">
+                  <position x="65" y="220"/>
+                  <position x="23" y="220"/>
+                </connection>
+              </connectionPointIn>
+              <connectionPointOut>
+                <relPosition x="21" y="8"/>
+              </connectionPointOut>
+              <variable>Done</variable>
+            </contact>
+            <rightPowerRail localId="11" height="50" width="3">
+              <position x="180" y="200"/>
+              <connectionPointIn>
+                <relPosition x="0" y="20"/>
+                <connection refLocalId="12">
+                  <position x="180" y="220"/>
+                  <position x="156" y="220"/>
+                </connection>
+              </connectionPointIn>
+            </rightPowerRail>
+            <coil localId="12" height="15" width="21" negated="false">
+              <position x="135" y="212"/>
+              <connectionPointIn>
+                <relPosition x="0" y="8"/>
+                <connection refLocalId="10">
+                  <position x="135" y="220"/>
+                  <position x="86" y="220"/>
+                </connection>
+              </connectionPointIn>
+              <connectionPointOut>
+                <relPosition x="21" y="8"/>
+              </connectionPointOut>
+              <variable>Swing</variable>
+            </coil>
+          </LD>
+        </body>
+      </pou>
+    </pous>
+  </types>
+  <instances>
+    <configurations>
+      <configuration name="config">
+        <resource name="resource1">
+          <task name="task0" priority="0" interval="T#50ms">
+            <pouInstance name="instance0" typeName="main"/>
+          </task>
+        </resource>
+      </configuration>
+    </configurations>
+  </instances>
+</project>

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<iecLdIoMap xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <output Variable="Extend" Mate="Distance1" Kind="Cylinder" Off="20" On="100" Rate="0.4" />
+  <output Variable="Swing" Mate="Angle1" Kind="Servo" Off="30" On="90" Rate="90" />
+  <sensor Variable="AtEnd" Mate="Distance1" Threshold="100" Below="false" />
+</iecLdIoMap>
