@@ -1,8 +1,9 @@
 // I/O mapping between PLC variables and assembly mates, and the scan cycle
-// (read inputs -> solve -> write outputs -> rebuild). No SolidWorks dependency: mates are reached
+// (read inputs -> solve -> write outputs -> update the model). No SolidWorks dependency: mates are reached
 // through IMateDriver. Units: degrees for angle mates, millimetres for distance mates.
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.IO;
 using System.Linq;
 using System.Xml.Serialization;
@@ -11,7 +12,13 @@ namespace IecLd.Core
 {
     public enum ActuatorKind { Servo, Cylinder }
 
-    /// <summary>VAR_OUTPUT BOOL -> mate. Servo: angle mate, Rate = deg/s. Cylinder: distance mate, Rate = stroke time in s.</summary>
+    /// <summary>
+    /// VAR_OUTPUT BOOL -> mate. Servo: angle mate, Rate = deg/s. Cylinder: distance mate, Rate = stroke time in s.
+    /// Without Retract the output is a single-solenoid, spring-return valve: TRUE moves towards On, FALSE towards Off.
+    /// With Retract it is a double-solenoid valve: Variable moves towards On, Retract towards Off. With both coils
+    /// off or both on, a detented 5/2 valve keeps its last position (the stroke completes) and a closed-centre
+    /// 5/3 valve (ClosedCentre) stops the motion where it is.
+    /// </summary>
     public sealed class OutputMapping
     {
         [XmlAttribute] public string Variable;
@@ -20,28 +27,61 @@ namespace IecLd.Core
         [XmlAttribute] public double Off;       // servo: home angle; cylinder: retracted distance
         [XmlAttribute] public double On;        // servo: target angle; cylinder: extended distance
         [XmlAttribute] public double Rate = 1;
+        [XmlAttribute] public string Retract;   // second VAR_OUTPUT BOOL of a double-solenoid valve; empty = single solenoid
+        [XmlAttribute, DefaultValue(false)] public bool ClosedCentre;
+
+        /// <summary>Valve state, not saved: +1 towards On, -1 towards Off, 0 hold. Survives Stop -> Run; a cold start clears it.</summary>
+        [XmlIgnore] public int Spool;
+
+        public bool DoubleSolenoid => !string.IsNullOrWhiteSpace(Retract);
 
         /// <summary>Speed in mate units per second.</summary>
         public double Speed => Kind == ActuatorKind.Servo ? Rate : Math.Abs(On - Off) / Rate;
 
-        /// <summary>Next position after dt seconds: moves towards the commanded end at limited speed, never jumps.</summary>
-        public double Step(double current, bool command, double dt)
+        /// <summary>Shift the valve from its coils and return the direction of motion (+1, -1, 0).</summary>
+        public int Command(bool on, bool retract)
         {
-            double target = command ? On : Off, max = Speed * Math.Max(0, dt), d = target - current;
+            if (!DoubleSolenoid || on != retract) Spool = on ? 1 : -1;
+            else if (ClosedCentre) Spool = 0;
+            return Spool;
+        }
+
+        /// <summary>Next position after dt seconds: moves towards the commanded end at limited speed, never jumps.</summary>
+        public double Step(double current, int direction, double dt)
+        {
+            if (direction == 0) return current;
+            double target = direction > 0 ? On : Off, max = Speed * Math.Max(0, dt), d = target - current;
             return Math.Abs(d) <= max ? target : current + Math.Sign(d) * max;
         }
     }
 
-    /// <summary>VAR_INPUT BOOL &lt;- mate: TRUE once the mate value has reached the threshold.</summary>
+    /// <summary>
+    /// VAR_INPUT BOOL &lt;- mate. Window = 0: TRUE once the mate value has reached the threshold (end switch).
+    /// Window &gt; 0: TRUE only while the value is within Threshold +/- Window / 2 (mid-stroke reed switch).
+    /// Hysteresis: once TRUE, the sensor stays TRUE until the value is that much further outside.
+    /// </summary>
     public sealed class SensorMapping
     {
         [XmlAttribute] public string Variable;
         [XmlAttribute] public string Mate;
         [XmlAttribute] public double Threshold;
-        [XmlAttribute] public bool Below;       // FALSE: TRUE when value >= threshold; TRUE: when value <= threshold
+        [XmlAttribute] public bool Below;       // FALSE: TRUE when value >= threshold; TRUE: when value <= threshold. Ignored with a window
+        [XmlAttribute, DefaultValue(0.0)] public double Window;
+        [XmlAttribute, DefaultValue(0.0)] public double Hysteresis;
         public const double Tolerance = 1e-6;
 
-        public bool Active(double value) => Below ? value <= Threshold + Tolerance : value >= Threshold - Tolerance;
+        /// <summary>
+        /// State for a mate that moved from 'from' to 'to' since the last scan; 'was' is the last state.
+        /// A window that the mate jumped right across within one scan still reads TRUE for that scan,
+        /// so a narrow switch is never skipped by the size of the motion step.
+        /// </summary>
+        public bool Active(double from, double to, bool was)
+        {
+            double h = Tolerance + (was ? Hysteresis : 0);
+            if (Window <= 0) return Below ? to <= Threshold + h : to >= Threshold - h;
+            double lo = Threshold - Window / 2 - h, hi = Threshold + Window / 2 + h;
+            return to >= lo && to <= hi || Math.Min(from, to) < lo && Math.Max(from, to) > hi;
+        }
     }
 
     [XmlRoot("iecLdIoMap")]
@@ -71,7 +111,7 @@ namespace IecLd.Core
         /// <summary>Current value of a mate dimension (deg or mm). False when the mate does not exist.</summary>
         bool TryRead(string mate, out double value);
         bool TryWrite(string mate, double value);
-        /// <summary>Apply pending writes to the model (rebuild).</summary>
+        /// <summary>Apply pending writes to the model (solve the mates again).</summary>
         void Commit();
     }
 
@@ -83,6 +123,10 @@ namespace IecLd.Core
         readonly List<OutputMapping> outputs = new List<OutputMapping>();
         readonly List<SensorMapping> sensors = new List<SensorMapping>();
         readonly Dictionary<OutputMapping, double> position = new Dictionary<OutputMapping, double>();
+        readonly Dictionary<SensorMapping, (double Value, bool On)> seen = new Dictionary<SensorMapping, (double, bool)>();
+
+        /// <summary>Fault injection: mates in this set do not move, whatever their output says (jammed cylinder, stalled servo).</summary>
+        public ISet<string> Jammed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         TimeSpan last;
         bool first = true;
 
@@ -98,17 +142,22 @@ namespace IecLd.Core
         public List<string> Bind()
         {
             var problems = new List<string>();
-            outputs.Clear(); sensors.Clear(); position.Clear(); first = true;
+            outputs.Clear(); sensors.Clear(); position.Clear(); seen.Clear(); first = true;
+            bool OutBool(string name)
+            {
+                var x = Engine.Program.FindVariable(name ?? "");
+                return x != null && !x.IsFb && x.Type == IecType.BOOL && x.Class == VarClass.Output;
+            }
             var driven = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var o in Config.Outputs)
             {
-                var v = Engine.Program.FindVariable(o.Variable ?? "");
-                if (v == null || v.IsFb || v.Type != IecType.BOOL || v.Class != VarClass.Output)
-                    problems.Add("[X] Output map '" + o.Variable + "': not a VAR_OUTPUT BOOL");
+                if (!OutBool(o.Variable)) problems.Add("[X] Output map '" + o.Variable + "': not a VAR_OUTPUT BOOL");
+                else if (o.DoubleSolenoid && (!OutBool(o.Retract) || string.Equals(o.Retract, o.Variable, StringComparison.OrdinalIgnoreCase)))
+                    problems.Add("[X] Output '" + o.Variable + "': retract coil '" + o.Retract + "' must be another VAR_OUTPUT BOOL");
                 else if (string.IsNullOrWhiteSpace(o.Mate)) problems.Add("[!] Output '" + o.Variable + "': no mate selected");
                 else if (o.Rate <= 0 || double.IsNaN(o.Rate) || double.IsInfinity(o.Rate))
                     problems.Add("[X] Output '" + o.Variable + "': " + (o.Kind == ActuatorKind.Servo ? "speed (deg/s)" : "stroke time (s)") + " must be > 0");
-                else if (!driven.Add(o.Mate)) problems.Add("[X] Output '" + o.Variable + "': mate '" + o.Mate + "' is already driven by another output");
+                else if (!driven.Add(o.Mate)) problems.Add("[X] Output '" + o.Variable + "': mate '" + o.Mate + "' is already driven by another output (for a double-solenoid valve put the second coil in Retract)");
                 else if (!driver.TryRead(o.Mate, out double now)) problems.Add("[X] Output '" + o.Variable + "': mate '" + o.Mate + "' not found in the active assembly");
                 else { outputs.Add(o); position[o] = now; }
             }
@@ -118,6 +167,7 @@ namespace IecLd.Core
                 if (v == null || v.IsFb || v.Type != IecType.BOOL || v.Class != VarClass.Input)
                     problems.Add("[X] Sensor map '" + s.Variable + "': not a VAR_INPUT BOOL");
                 else if (string.IsNullOrWhiteSpace(s.Mate)) problems.Add("[!] Sensor '" + s.Variable + "': no mate selected");
+                else if (!(s.Window >= 0) || !(s.Hysteresis >= 0)) problems.Add("[X] Sensor '" + s.Variable + "': window and hysteresis must be >= 0");
                 else if (!driver.TryRead(s.Mate, out _)) problems.Add("[X] Sensor '" + s.Variable + "': mate '" + s.Mate + "' not found in the active assembly");
                 else sensors.Add(s);
             }
@@ -136,15 +186,19 @@ namespace IecLd.Core
             foreach (var s in sensors)
             {
                 if (!driver.TryRead(s.Mate, out double value)) throw new LdException("[X] Mate '" + s.Mate + "' is no longer available");
-                Engine.Set(s.Variable, s.Active(value));
+                bool on = seen.TryGetValue(s, out var last) ? s.Active(last.Value, value, last.On) : s.Active(value, value, false);
+                seen[s] = (value, on);
+                Engine.Set(s.Variable, on);
             }
             // 2. solve
             Engine.Scan(now);
-            // 3. write outputs (interpolated), 4. rebuild only when something moved
+            // 3. write outputs (interpolated), 4. update the model only when something moved
             bool moved = false;
             foreach (var o in outputs)
             {
-                double next = o.Step(position[o], Engine.GetBool(o.Variable), dt);
+                int direction = o.Command(Engine.GetBool(o.Variable), o.DoubleSolenoid && Engine.GetBool(o.Retract));
+                if (Jammed.Contains(o.Mate)) continue;      // the valve shifts, the mechanism does not
+                double next = o.Step(position[o], direction, dt);
                 if (next == position[o]) continue;
                 if (!driver.TryWrite(o.Mate, next)) throw new LdException("[X] Mate '" + o.Mate + "' is no longer available");
                 position[o] = next; moved = true;

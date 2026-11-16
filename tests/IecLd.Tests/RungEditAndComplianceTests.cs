@@ -119,6 +119,9 @@ namespace IecLd.Tests
             ("Editor model: insert in series, add branch, delete", "RungEditTests.InsertAfter_adds_in_series_after_the_selection_or_at_the_end RungEditTests.InsertAfter_inside_a_branch_stays_inside_that_branch RungEditTests.AddBranch_wraps_one_contact_then_extends_the_same_parallel RungEditTests.AddBranch_without_selection_falls_back_to_series RungEditTests.Remove_collapses_emptied_branches_and_removes_coils"),
             ("Power-flow state per element (for the live view)", "EngineTests.Power_flow_state_is_exposed_per_element"),
             ("Motion: outputs drive mates at limited speed (no jumps), sensors read mates", "MotionTests.Cylinder_interpolates_over_its_stroke_time_without_jumps MotionTests.Sensor_sets_input_when_mate_reaches_threshold_and_servo_follows MotionTests.Cylinder_retracts_when_output_drops_mid_stroke MotionTests.Motion_starts_from_the_current_mate_value MotionTests.Rebuild_is_requested_only_when_something_moved"),
+            ("Motion: double-solenoid valves (detented 5/2, closed-centre 5/3) on one mate", "MotionTests.Double_solenoid_detented_valve_keeps_its_last_position MotionTests.Double_solenoid_closed_centre_valve_stops_with_both_coils_off MotionTests.Double_solenoid_mapping_errors_are_reported"),
+            ("Motion: window (mid-stroke) sensors and sensor hysteresis", "MotionTests.Window_sensor_is_true_only_while_the_mate_is_inside_and_is_never_stepped_over MotionTests.Sensor_hysteresis_holds_the_state_until_the_mate_is_clear"),
+            ("Motion: fault injection, a jammed mate ignores its output", "MotionTests.Jammed_mate_does_not_move_and_resumes_when_released"),
             ("Motion: bad mappings and vanished mates are reported, never crash", "MotionTests.Missing_mates_and_bad_mappings_are_reported_and_left_out MotionTests.Mate_vanishing_while_running_stops_with_a_clear_error"),
             ("I/O map side-car file (.iomap.xml)", "MotionTests.IoMap_file_round_trips"),
         };

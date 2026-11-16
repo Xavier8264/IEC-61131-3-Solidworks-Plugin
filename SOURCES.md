@@ -136,7 +136,7 @@ Checked by running against SOLIDWORKS 2026 SP4.1 (revision 34.4.1), not against 
 |---|---|---|
 | `ISwAddin.ConnectToSW`, `ISldWorks.SetAddinCallbackInfo2`, `CreateTaskpaneView2`, `ITaskpaneView.AddControl` | load the add-in and show the panel | [OK] log line "add-in connected"; `SwProbe diag ping` answers from inside SOLIDWORKS |
 | `IFeature.GetTypeName2() == "MateGroup"`, `GetFirstSubFeature`, `GetFirstDisplayDimension`, `IDisplayDimension.GetDimension2` | find mates that have a driving dimension | [OK] finds Distance1 and Angle1 in `tests/assets/cell.SLDASM` |
-| `IDimension.GetSystemValue3` / `SetSystemValue3` (metres, radians), `IModelDoc2.EditRebuild3` | read and drive a mate | [OK] component transforms follow the written values (`SwProbe xforms`) |
+| `IDimension.GetSystemValue3` / `SetSystemValue3` (metres, radians), `IModelDocExtension.Rebuild(swUpdateMates)` (fallback `IModelDoc2.EditRebuild3`) | read and drive a mate | [OK] component transforms follow the written values (`SwProbe xforms`) and the viewport shows the new position without an explicit redraw (window captures at both stroke ends). Measured on `Cylinder Toggle.SLDASM` (2 parts, modelled threads) through `SwProbe host`: the call takes 12 ms against 85 ms for `EditRebuild3`; a whole moving scan including the repaint is 2 to 3 times shorter. `GraphicsRedraw2` / `WindowRedraw` after it cost as much as the full rebuild. `[!]` whole-scan time not measured in-process |
 
 - `[!] UNVERIFIED` on any other SOLIDWORKS release, on mate types other than distance and angle
   (for example limit mates or width mates with a dimension), and on assemblies with configurations

@@ -24,7 +24,8 @@ namespace IecLd.AddIn
     public class MainPanel : UserControl
     {
         public const string ProgId = "IecLd.AddIn.Panel";
-        const int LargeAssembly = 200;          // components; above this a per-scan rebuild is likely too slow
+        const int LargeAssembly = 200;          // components; above this a per-scan mate update is likely too slow
+        const int OutNow = 8, SensorNow = 6;    // column of the live value in the two I/O map grids
 
         ISldWorks app;
         SwMateDriver driver;
@@ -34,8 +35,10 @@ namespace IecLd.AddIn
         string path;
         Engine engine;
         ScanLoop loop;
-        bool running, attached, inTick, updating, overrunWarned;
+        bool running, attached, inTick, updating;
+        int overruns;
         TimeSpan plcTime;
+        readonly HashSet<string> jammed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);     // fault injection, not saved
         readonly Stopwatch wall = new Stopwatch();
         readonly Timer timer = new Timer();
 
@@ -104,19 +107,27 @@ namespace IecLd.AddIn
 
             outMap.Columns.Add(ComboCol("Output", new string[0])); outMap.Columns.Add(ComboCol("Mate", new string[0]));
             outMap.Columns.Add(ComboCol("Kind", Enum.GetNames(typeof(ActuatorKind))));
-            outMap.Columns.Add(TextCol("Off", false)); outMap.Columns.Add(TextCol("On", false)); outMap.Columns.Add(TextCol("Rate", false)); outMap.Columns.Add(TextCol("Now", true));
+            outMap.Columns.Add(TextCol("Off", false)); outMap.Columns.Add(TextCol("On", false)); outMap.Columns.Add(TextCol("Rate", false));
+            outMap.Columns.Add(ComboCol("Retract", new string[0]));
+            outMap.Columns.Add(new DataGridViewCheckBoxColumn { HeaderText = "5/3", ToolTipText = "Double-solenoid valve with both coils off. Unchecked: detented 5/2, the last stroke completes. Checked: closed-centre 5/3, motion stops where it is" });
+            outMap.Columns.Add(TextCol("Now", true));
             outMap.Columns[3].ToolTipText = "Servo: home angle (deg). Cylinder: retracted distance (mm)";
             outMap.Columns[4].ToolTipText = "Servo: target angle (deg). Cylinder: extended distance (mm)";
             outMap.Columns[5].ToolTipText = "Servo: speed (deg/s). Cylinder: stroke time (s)";
+            outMap.Columns[6].ToolTipText = "Empty: single solenoid, spring return (output FALSE moves to Off). Set: second coil of a double-solenoid valve, moves to Off";
+            outMap.Columns[OutNow].ToolTipText = "Double-click to jam / release the mate (fault injection)";
             sensorMap.Columns.Add(ComboCol("Input", new string[0])); sensorMap.Columns.Add(ComboCol("Mate", new string[0]));
             sensorMap.Columns.Add(TextCol("Threshold", false));
-            sensorMap.Columns.Add(new DataGridViewCheckBoxColumn { HeaderText = "Below", ToolTipText = "Unchecked: TRUE when value >= threshold. Checked: TRUE when value <= threshold" });
+            sensorMap.Columns.Add(new DataGridViewCheckBoxColumn { HeaderText = "Below", ToolTipText = "Unchecked: TRUE when value >= threshold. Checked: TRUE when value <= threshold. Ignored with a window" });
+            sensorMap.Columns.Add(TextCol("Window", false)); sensorMap.Columns.Add(TextCol("Hyst", false));
+            sensorMap.Columns[4].ToolTipText = "0: end switch. > 0: TRUE only while the mate is within Threshold +/- Window / 2 (mid-stroke switch)";
+            sensorMap.Columns[5].ToolTipText = "Once TRUE, stays TRUE until the mate is this much further outside (deg / mm)";
             sensorMap.Columns.Add(TextCol("Now", true));
             var split = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal };
             split.Panel1.Controls.Add(outMap);
-            split.Panel1.Controls.Add(new Label { Dock = DockStyle.Top, Height = 32, Text = "Actuators: VAR_OUTPUT BOOL -> mate. Servo = angle mate (Off/On deg, Rate deg/s). Cylinder = distance mate (Off/On mm, Rate = stroke time s)." });
+            split.Panel1.Controls.Add(new Label { Dock = DockStyle.Top, Height = 46, Text = "Actuators: VAR_OUTPUT BOOL -> mate. Servo = angle mate (Off/On deg, Rate deg/s). Cylinder = distance mate (Off/On mm, Rate = stroke time s). Retract = second coil of a double-solenoid valve. Double-click Now to jam / release a mate." });
             split.Panel2.Controls.Add(sensorMap);
-            split.Panel2.Controls.Add(new Label { Dock = DockStyle.Top, Height = 18, Text = "Sensors: VAR_INPUT BOOL <- TRUE when the mate reaches the threshold (deg / mm)." });
+            split.Panel2.Controls.Add(new Label { Dock = DockStyle.Top, Height = 32, Text = "Sensors: VAR_INPUT BOOL <- TRUE when the mate reaches the threshold, or with Window > 0 only while it is within Threshold +/- Window / 2 (deg / mm)." });
             var mapBar = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 30 };
             var refresh = new Button { Text = "Refresh mates", AutoSize = true };
             refresh.Click += (s, e) => RefreshMapChoices(true);
@@ -138,6 +149,7 @@ namespace IecLd.AddIn
             tags.CellEndEdit += (s, e) => TagsEdited();
             tags.UserDeletedRow += (s, e) => TagsEdited();
             tags.CellDoubleClick += (s, e) => ToggleInput(e.RowIndex, e.ColumnIndex);
+            outMap.CellDoubleClick += (s, e) => { if (e.RowIndex >= 0 && e.ColumnIndex == OutNow && !outMap.Rows[e.RowIndex].IsNewRow) ToggleJam(outMap.Rows[e.RowIndex].Cells[1].Value as string); };
             foreach (var g in new[] { tags, outMap, sensorMap, pinGrid }) g.DataError += (s, e) => e.ThrowException = false;
             foreach (var g in new[] { outMap, sensorMap })
             {
@@ -187,7 +199,7 @@ namespace IecLd.AddIn
             if (running) Stop("[OK] Stopped");
             program = new LdProgram { Created = Now(), Modified = Now(), Variables = Ld.Vars("in X1: BOOL; out Y1: BOOL") };
             rungs = new List<Rung> { Ld.Rung(Ld.NO("X1"), Ld.Coil("Y1")) };
-            config = new MotionConfig(); path = null;
+            config = new MotionConfig(); path = null; jammed.Clear();
             LoadIntoUi();
         }
 
@@ -208,6 +220,7 @@ namespace IecLd.AddIn
                 program = p; rungs = RungLayout.Decompose(p); path = file;
                 string map = MotionConfig.PathFor(file);
                 config = File.Exists(map) ? MotionConfig.Load(map) : new MotionConfig();
+                jammed.Clear();
                 LoadIntoUi();
                 Log("[OK] Opened " + file + (File.Exists(map) ? " (+ I/O map)" : ""));
                 foreach (var r in rungs.Where(r => r.Raw != null)) Log("[!] Network kept read-only: " + r.RawReason);
@@ -520,6 +533,7 @@ namespace IecLd.AddIn
             IEnumerable<string> Bools(VarClass c) => program.Variables.Where(v => !v.IsFb && v.Class == c && v.TypeName.Equals("BOOL", StringComparison.OrdinalIgnoreCase)).Select(v => v.Name);
             SetItems((DataGridViewComboBoxColumn)outMap.Columns[0], Bools(VarClass.Output), config.Outputs.Select(o => o.Variable));
             SetItems((DataGridViewComboBoxColumn)outMap.Columns[1], mates, config.Outputs.Select(o => o.Mate));
+            SetItems((DataGridViewComboBoxColumn)outMap.Columns[6], Bools(VarClass.Output), config.Outputs.Select(o => o.Retract));
             SetItems((DataGridViewComboBoxColumn)sensorMap.Columns[0], Bools(VarClass.Input), config.Sensors.Select(s => s.Variable));
             SetItems((DataGridViewComboBoxColumn)sensorMap.Columns[1], mates, config.Sensors.Select(s => s.Mate));
         }
@@ -531,8 +545,8 @@ namespace IecLd.AddIn
         {
             updating = true;
             outMap.Rows.Clear(); sensorMap.Rows.Clear();
-            foreach (var o in config.Outputs) outMap.Rows.Add(o.Variable ?? "", o.Mate ?? "", o.Kind.ToString(), Num(o.Off), Num(o.On), Num(o.Rate), "");
-            foreach (var s in config.Sensors) sensorMap.Rows.Add(s.Variable ?? "", s.Mate ?? "", Num(s.Threshold), s.Below, "");
+            foreach (var o in config.Outputs) outMap.Rows.Add(o.Variable ?? "", o.Mate ?? "", o.Kind.ToString(), Num(o.Off), Num(o.On), Num(o.Rate), o.Retract ?? "", o.ClosedCentre, "");
+            foreach (var s in config.Sensors) sensorMap.Rows.Add(s.Variable ?? "", s.Mate ?? "", Num(s.Threshold), s.Below, Num(s.Window), Num(s.Hysteresis), "");
             updating = false;
         }
 
@@ -548,6 +562,8 @@ namespace IecLd.AddIn
                         Variable = (string)r.Cells[0].Value, Mate = r.Cells[1].Value as string,
                         Kind = Enum.TryParse(r.Cells[2].Value as string, out ActuatorKind k) ? k : ActuatorKind.Servo,
                         Off = Num(r.Cells[3].Value), On = Num(r.Cells[4].Value), Rate = Num(r.Cells[5].Value),
+                        Retract = string.IsNullOrWhiteSpace(r.Cells[6].Value as string) ? null : (string)r.Cells[6].Value,
+                        ClosedCentre = r.Cells[7].Value is bool c && c,
                     });
             foreach (DataGridViewRow r in sensorMap.Rows)
                 if (!r.IsNewRow && !string.IsNullOrEmpty(r.Cells[0].Value as string))
@@ -555,7 +571,30 @@ namespace IecLd.AddIn
                     {
                         Variable = (string)r.Cells[0].Value, Mate = r.Cells[1].Value as string,
                         Threshold = Num(r.Cells[2].Value), Below = r.Cells[3].Value is bool b && b,
+                        Window = Num(r.Cells[4].Value), Hysteresis = Num(r.Cells[5].Value),
                     });
+        }
+
+        // Fault injection: a jammed mate ignores its output until it is released. Works stopped or running.
+        void ToggleJam(string mate)
+        {
+            if (string.IsNullOrEmpty(mate)) return;
+            bool jam = jammed.Add(mate);
+            if (!jam) jammed.Remove(mate);
+            Log(jam ? "[!] Mate '" + mate + "' jammed: it stays where it is, whatever its output says" : "[OK] Mate '" + mate + "' released");
+            ShowNow();
+        }
+
+        void ShowNow()
+        {
+            foreach (DataGridViewRow row in outMap.Rows)
+            {
+                if (row.IsNewRow) continue;
+                string mate = row.Cells[1].Value as string;
+                row.Cells[OutNow].Value = (attached && driver.TryRead(mate, out double d) ? Num(d) : "") + (mate != null && jammed.Contains(mate) ? " JAM" : "");
+            }
+            foreach (DataGridViewRow row in sensorMap.Rows)
+                if (!row.IsNewRow && attached && driver.TryRead(row.Cells[1].Value as string, out double d)) row.Cells[SensorNow].Value = Num(d);
         }
 
         void MapEdited()
@@ -573,6 +612,7 @@ namespace IecLd.AddIn
             try { RungLayout.Build(program, rungs); engine = new Engine(program); }
             catch (LdException e) { Discard(); Fail("[X] Program has errors, not started:" + Environment.NewLine + e.Message); return false; }
             plcTime = TimeSpan.Zero;
+            foreach (var o in config.Outputs) o.Spool = 0;      // cold start: valves hold until a coil is energised
             ladder.Program = program; ladder.Rungs = rungs; ladder.Engine = engine; ladder.Reload();
             Bind();
             return true;
@@ -587,11 +627,12 @@ namespace IecLd.AddIn
             string reason = driver == null ? "[!] Not connected to SOLIDWORKS" : driver.Attach();
             attached = reason == null;
             if (!attached) Log(reason + " -> PLC runs without motion");
-            loop = new ScanLoop(engine, attached ? config : new MotionConfig(), attached ? (IMateDriver)driver : new NoMates());
+            loop = new ScanLoop(engine, attached ? config : new MotionConfig(), attached ? (IMateDriver)driver : new NoMates()) { Jammed = jammed };
             foreach (string p in loop.Bind()) Log(p + " -> mapping ignored");
+            foreach (string m in jammed) Log("[!] Mate '" + m + "' is jammed (fault injection)");
             if (attached && driver.ComponentCount > LargeAssembly)
-                Log("[!] Large assembly (" + driver.ComponentCount + " components): every scan that moves a mate triggers a rebuild. Expect scan overruns; raise the scan time or use a simplified configuration.");
-            overrunWarned = false;
+                Log("[!] Large assembly (" + driver.ComponentCount + " components): every scan that moves a mate solves the mates again. Expect scan overruns; raise the scan time or use a simplified configuration.");
+            overruns = 0;
         }
 
         // An engine and a binding are in place. Compiles only when there is no engine: nothing has run yet,
@@ -603,14 +644,16 @@ namespace IecLd.AddIn
             return true;
         }
 
+        int ScanMs => (int)program.ScanInterval.TotalMilliseconds;
+
         void Run()
         {
             if (running || !Ready(true)) return;
             running = true;
-            timer.Interval = (int)program.ScanInterval.TotalMilliseconds;
+            timer.Interval = ScanMs;
             wall.Restart();
             timer.Start();
-            Log("[OK] Run: scan " + timer.Interval + " ms, " + (realTime.Checked ? "wall clock" : "simulated clock"));
+            Log("[OK] Run: scan " + ScanMs + " ms, " + (realTime.Checked ? "wall clock" : "simulated clock"));
             ShowProps();
         }
 
@@ -633,8 +676,12 @@ namespace IecLd.AddIn
         {
             if (inTick || !running) return;      // a slow rebuild must not stack up timer ticks
             inTick = true;
+            var sw = Stopwatch.StartNew();
             try { ScanOnce(); }
             finally { inTick = false; }
+            // Next scan one scan time after this one started. Setting Interval restarts the timer, so after an
+            // overrun the message loop still gets a gap instead of a timer message that is always pending.
+            if (running) timer.Interval = Math.Max(1, ScanMs - (int)sw.ElapsedMilliseconds);
         }
 
         void ScanOnce()
@@ -649,10 +696,11 @@ namespace IecLd.AddIn
                 RefreshLive();
                 long took = sw.ElapsedMilliseconds;
                 status.Text = (running ? "RUN" : "STEP") + "  scan " + engine.ScanCount + "  t=" + plcTime.TotalSeconds.ToString("0.00", CultureInfo.InvariantCulture) + " s  " + took + " ms";
-                if (running && took > timer.Interval && !overrunWarned)
+                // One slow scan (the first mate update after Run) is not a trend: warn at three in a row, once.
+                if (!running || took <= ScanMs) { if (overruns < 3) overruns = 0; }
+                else if (++overruns == 3)
                 {
-                    overrunWarned = true;
-                    Log("[!] Scan + rebuild took " + took + " ms, longer than the " + timer.Interval + " ms scan time. The model rebuild is the bottleneck: "
+                    Log("[!] Scan + mate update took " + took + " ms, longer than the " + ScanMs + " ms scan time. Solving the mates is the bottleneck: "
                         + (realTime.Checked ? "motion steps get larger." : "the simulation runs slower than real time.") + " Raise the scan time or simplify the assembly.");
                 }
             }
@@ -669,11 +717,7 @@ namespace IecLd.AddIn
                 var v = row.IsNewRow ? null : program.FindVariable(row.Cells[0].Value as string ?? "");
                 if (v != null && !v.IsFb) row.Cells[4].Value = Literal.Format(engine.Get(v.Name));
             }
-            if (!attached || loop == null) return;
-            foreach (DataGridViewRow row in outMap.Rows)
-                if (!row.IsNewRow && driver.TryRead(row.Cells[1].Value as string, out double d)) row.Cells[6].Value = Num(d);
-            foreach (DataGridViewRow row in sensorMap.Rows)
-                if (!row.IsNewRow && driver.TryRead(row.Cells[1].Value as string, out double d)) row.Cells[4].Value = Num(d);
+            if (attached && loop != null) ShowNow();
         }
 
         // ------------------------------------------------------------------ diagnostics (tools/SwProbe)
@@ -709,7 +753,7 @@ namespace IecLd.AddIn
                         if (!driver.TryWrite(kv[0], Num(kv[1]))) return "[X] mate '" + kv[0] + "' not found or value rejected";
                         var sw = Stopwatch.StartNew();
                         driver.Commit();
-                        return driver.TryRead(kv[0], out double back) ? "[OK] " + kv[0] + " = " + Num(back) + " after rebuild (" + sw.ElapsedMilliseconds + " ms)" : "[X] read back failed";
+                        return driver.TryRead(kv[0], out double back) ? "[OK] " + kv[0] + " = " + Num(back) + " after mate update (" + sw.ElapsedMilliseconds + " ms)" : "[X] read back failed";
                     }
                     case "open":
                         return OpenFile(arg) ? "[OK] opened\n" + NewLog() : NewLog();
@@ -724,9 +768,10 @@ namespace IecLd.AddIn
                         var sb = new StringBuilder();
                         for (int i = int.Parse(arg); i > 0; i--)
                         {
+                            var t = plcTime;                                // the PLC time this scan executes at
                             ScanOnce();
                             if (engine == null || loop == null) break;      // stopped by an error, the reason is in the log
-                            sb.Append("t=").Append(plcTime.TotalMilliseconds).Append(' ').Append(string.Join(" ", engine.VariableNames.Select(n => n + "=" + Literal.Format(engine.Get(n)))));
+                            sb.Append("t=").Append(t.TotalMilliseconds).Append(' ').Append(string.Join(" ", engine.VariableNames.Select(n => n + "=" + Literal.Format(engine.Get(n)))));
                             foreach (var o in config.Outputs) sb.Append(' ').Append(o.Mate).Append('=').Append(attached && driver.TryRead(o.Mate, out double v) ? Num(v) : "?");
                             sb.Append('\n');
                         }
@@ -759,7 +804,18 @@ namespace IecLd.AddIn
                         return "[OK] " + rungs.Count + " rung(s), " + program.Elements.Count + " element(s)\n" + NewLog();
                     case "var": varBox.Text = arg; ApplyVariable(); return "[OK] " + arg + "\n" + NewLog();
                     case "kind": kindBox.SelectedIndex = int.Parse(arg); ApplyKind(); return "[OK] kind " + arg;
-                    case "save": path = arg; Save(false); return NewLog();
+                    case "save":        // writes a copy: the panel's current file stays what it was
+                    {
+                        string keep = path;
+                        path = arg; Save(false); path = keep;
+                        return NewLog();
+                    }
+                    case "jam":         // "Mate=1" jams, "Mate=0" releases
+                    {
+                        var kv = arg.Split('=');
+                        if (jammed.Contains(kv[0]) != (kv[1] == "1")) ToggleJam(kv[0]);
+                        return "[OK] jammed: " + string.Join(", ", jammed) + "\n" + NewLog();
+                    }
                     default: return "[X] unknown command " + command;
                 }
             }

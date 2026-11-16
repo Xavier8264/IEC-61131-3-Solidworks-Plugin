@@ -1,7 +1,7 @@
 // Verifies the add-in against a running SOLIDWORKS session without clicking.
 //   SwProbe load <IecLd.AddIn.dll>       load the add-in into the running session (in-process)
 //   SwProbe unload <IecLd.AddIn.dll>
-//   SwProbe diag <command> [arg]         call the loaded add-in: ping, mates, write, open, set, scan, run, stop, status, log
+//   SwProbe diag <command> [arg]         call the loaded add-in: ping, mates, write, open, set, scan, run, stop, status, log, jam
 //   SwProbe host [--nosw] <cmd> <arg>... run the same panel out-of-process in a plain window and feed it commands.
 //                                        Extra host commands: shot <png>, tab <index>, wait <ms>, show (stay open)
 using System;
@@ -18,8 +18,17 @@ static class Program
     static int Main(string[] args)
     {
         ISldWorks sw = null;
-        bool nosw = args.Contains("--nosw") || args[0] == "demo";
+        bool nosw = args.Contains("--nosw") || args.FirstOrDefault() == "demo";
         args = args.Where(a => a != "--nosw").ToArray();
+        string[] needArg = { "load", "unload", "diag", "demo", "opendoc" };
+        if (args.Length == 0 || args.Length < 2 && needArg.Contains(args[0]))
+        {
+            Console.WriteLine("Usage:\n  SwProbe load|unload <IecLd.AddIn.dll>\n  SwProbe diag <command> [arg]\n  SwProbe host [--nosw] <command> <arg> ...\n"
+                + "  SwProbe opendoc <file> | closedocs | xforms | exit\n  SwProbe demo <file.xml>\n"
+                + "Commands: ping, mates, write Mate=value, open <xml>, set Var=1,Var2=0, scan <n>, run, stop, status, log, jam Mate=1|0,\n"
+                + "          edit, select, var, kind, save <xml>, tab <index>; host only: shot <png>, wait <ms>, show");
+            return 2;
+        }
         if (!nosw)
             try { sw = (ISldWorks)Marshal.GetActiveObject("SldWorks.Application"); }
             catch (COMException e) { Console.WriteLine("[X] No running SOLIDWORKS session: " + e.Message); return 2; }
@@ -71,7 +80,7 @@ static class Program
             case "closedocs": sw.CloseAllDocuments(true); Console.WriteLine("[OK] all documents closed"); return 0;
             case "exit": sw.ExitApp(); Console.WriteLine("[OK] ExitApp sent"); return 0;
             case "host": return Host(sw, args.Skip(1).ToArray());
-            default: Console.WriteLine("[X] unknown command"); return 2;
+            default: Console.WriteLine("[X] unknown command '" + args[0] + "'; run SwProbe without arguments for usage"); return 2;
         }
     }
 

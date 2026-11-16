@@ -56,6 +56,17 @@ A loaded add-in DLL stays locked until SOLIDWORKS exits. To iterate without rest
 4. Tab "I/O map": actuators (VAR_OUTPUT BOOL -> mate; Servo = angle, Off / On in deg, rate in deg/s;
    Cylinder = distance, Off / On in mm, stroke time in s) and sensors (VAR_INPUT BOOL <- TRUE when
    the mate value reaches a threshold).
+   - Valves: with "Retract" empty the output is a single-solenoid, spring-return valve (FALSE moves
+     back to Off). With a second output in "Retract" it is a double-solenoid valve: one coil moves
+     towards On, the other towards Off. With both coils off (or both on) a detented 5/2 valve keeps
+     its last position, so a pulse completes the stroke; tick "5/3" for a closed-centre valve that
+     stops where it is. After a cold start a double-solenoid valve holds until a coil is energised.
+   - Sensors: "Window" > 0 makes a mid-stroke switch that is TRUE only while the mate is within
+     Threshold +/- Window / 2. If one motion step jumps right across the window it still reads TRUE
+     for that scan. "Hyst" keeps a sensor TRUE until the mate is that much further outside.
+   - Fault injection: double-click "Now" on an actuator row to jam the mate (shown as `JAM`). It
+     stays where it is whatever its output says, so watchdog rungs can be tested on the model.
+     Double-click again to release. Jams are not saved and are cleared by New and Open.
 5. Run / Stop / Step. Scan time in ms. "RT" off: each scan advances the PLC clock by exactly one scan
    time (repeatable). "RT" on: the PLC clock follows wall time. Stop keeps the PLC state, and Run or
    Step continue from it. New, Open and any edit of the rungs, tags or I/O map start cold again.
@@ -63,9 +74,10 @@ A loaded add-in DLL stays locked until SOLIDWORKS exits. To iterate without rest
 7. Save writes `<name>.xml` (TC6, XSD-checked before writing) and `<name>.iomap.xml`.
 
 Scan cycle: read sensors from mates -> solve the ladder -> move each mapped mate towards its commanded
-end at limited speed -> rebuild once if anything moved. Every moving scan costs one model rebuild
-(about 50 ms on the 3-part test assembly), so large assemblies run slower than real time; the log
-says so when it happens.
+end at limited speed -> solve the mates once if anything moved. Only the mates are solved, not the
+part features (the call takes 12 ms on a 2-part assembly with modelled threads, where a full
+rebuild took 85 ms; SOLIDWORKS still has to repaint the view). Heavy models and assemblies with
+many mates can still run slower than real time; the log says so after three slow scans in a row.
 
 ## SwProbe
 
@@ -78,8 +90,12 @@ SwProbe demo <file.xml>                   write the demo program + I/O map for t
 ```
 
 Commands: `ping`, `mates`, `write Mate=value`, `open <xml>`, `set Var=1,Var2=0`, `scan <n>`, `run`,
-`stop`, `status`, `log`, plus the editor commands `edit`, `select`, `var`, `kind`, `save`, `tab`, and
-in host mode `shot <png>`, `wait <ms>`, `show`.
+`stop`, `status`, `log`, `jam Mate=1|0`, plus the editor commands `edit`, `select`, `var`, `kind`,
+`save`, `tab`, and in host mode `shot <png>`, `wait <ms>`, `show`. Run SwProbe without arguments for
+the usage text.
+
+`scan` prints one line per scan; `t=` is the PLC time that scan executed at (the first is `t=0`).
+`save <xml>` writes a copy and leaves the panel's current file unchanged.
 
 SwProbe must run at the same privilege level as SOLIDWORKS. A normal shell cannot see a SOLIDWORKS
 that was started elevated ("No running SOLIDWORKS session").
@@ -100,6 +116,7 @@ that was started elevated ("No running SOLIDWORKS session").
 - One PROGRAM, LD only, the FBs TON TOF TP CTU CTD CTUD R_TRIG F_TRIG SR RS. Full list in COMPLIANCE.md.
 - Semantics follow Beremiz + MatIEC, not the text of the standard (not available). SOURCES.md marks
   each point where that could matter, for example the first-scan pulse of an N contact.
-- Mates are driven by writing the mate dimension and rebuilding. There is no physics and no
+- Mates are driven by writing the mate dimension and solving the mates. There is no physics and no
   collision detection.
-- Tested on one SOLIDWORKS release and one small assembly.
+- One actuator per mate, two positions (Off / On). No proportional or multi-position moves.
+- Tested on one SOLIDWORKS release and two small assemblies.
