@@ -6,3 +6,8 @@ tests/out/
 deploy/
 ~$*
 TestResults/
+
+# Scratch / generated, not part of the project
+external reports/
+TEST_REPORT.html
+.claude/
